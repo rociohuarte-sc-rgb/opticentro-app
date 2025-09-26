@@ -1,0 +1,1273 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>OPTICENTRO</title>
+    <!-- Chosen Palette: Slate Blue & Warm Gray -->
+    <!-- Application Structure Plan: La aplicación ahora inicia con una página de bienvenida. Al hacer clic, redirige a la interfaz principal de pestañas, comenzando por "Carga de Camión". Esta estructura modular mejora la organización y permite al usuario enfocarse en una tarea a la vez. -->
+    <!-- Visualization & Content Choices: 
+        - Carga de Camión: Visualización gráfica de la capacidad del vehículo para una planificación inicial. Ahora con cálculos simétricos para carga y descarga y totales desglosados.
+        - Pedido y Altas: La pestaña de Pedido ahora se enfoca en la adición manual de gases a una lista preliminar editable. Tras la validación, se genera una tabla pivote y un gráfico de torta de capacidad.
+        - Optimización de Rutas: Mantiene el mapa interactivo (Leaflet) y la tabla de resultados. Se han precargado sucursales por defecto. El orden de los paneles fue ajustado para priorizar el punto de partida.
+        - Cronograma: Un calendario interactivo para la planificación a largo plazo.
+        - Reportes: Una nueva sección para exportar los datos a PDF y XLSX desde múltiples fuentes de datos.
+    -->
+    <!-- CONFIRMATION: NO SVG graphics used. NO Mermaid JS used. -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css" xintegrity="sha512-DTOQO9RWCH3ppGqcWaEA1BIZOC6xxalwEsw9c2QQeAIftl+Vegovlnee1c9QX4TctnWMn13TZye+giMm8e2LwA==" crossorigin="anonymous" referrerpolicy="no-referrer" />
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin=""/>
+    <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
+    <link rel="stylesheet" href="https://unpkg.com/leaflet-routing-machine@3.2.12/dist/leaflet-routing-machine.css" />
+    <script src="https://unpkg.com/leaflet-routing-machine@3.2.12/dist/leaflet-routing-machine.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf-autotable/3.5.23/jspdf.plugin.autotable.min.js"></script>
+    
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap');
+        body {
+            font-family: 'Inter', sans-serif;
+            background-color: #f0f2f5;
+        }
+        .main-content { display: none; }
+        .main-content.active { display: block; animation: fadeIn 0.5s; }
+        @keyframes fadeIn { from { opacity: 0; } to { opacity: 1; } }
+        
+        /* Estilos de la nueva estructura */
+        .truck-grid { display: grid; grid-template-columns: repeat(6, 1fr); gap: 5px; padding: 5px; border: 2px solid #9ca3af; background-color: #e5e7eb; border-radius: 8px; height: 320px; }
+        .truck-slot { background-color: #d1d5db; border-radius: 4px; position: relative; display: flex; align-items: center; justify-content: center; color: white; font-size: 0.7rem; font-weight: bold; }
+        .calendar-grid { display: grid; grid-template-columns: repeat(7, 1fr); gap: 1px; }
+        .calendar-day { min-height: 120px; background-color: white; padding: 8px; position: relative; cursor: pointer; transition: background-color 0.2s; }
+        .calendar-day:hover { background-color: #f9fafb; }
+        .day-number { font-weight: 600; }
+        .event { font-size: 12px; padding: 2px 6px; border-radius: 9999px; margin-top: 4px; color: white; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+        .modal { display: none; position: fixed; z-index: 50; left: 0; top: 0; width: 100%; height: 100%; overflow: auto; background-color: rgba(0,0,0,0.5); justify-content: center; align-items: center; }
+        .modal.flex { display: flex; }
+        .modal-content { background-color: white; padding: 24px; border-radius: 12px; width: 90%; max-width: 500px; }
+        .form-input { width: 100%; padding: 8px; border: 1px solid #d1d5db; border-radius: 6px; }
+        #pedido-paste-area { min-height: 150px; font-family: monospace; }
+        
+        /* Estilos de la app de optimización original */
+        .card { background-color: white; border-radius: 0.75rem; padding: 1.5rem; box-shadow: 0 4px 6px -1px rgb(0 0 0 / 0.1), 0 2px 4px -2px rgb(0 0 0 / 0.1); }
+        #map { height: 65vh; border-radius: 0.75rem; box-shadow: 0 4px 6px -1px rgb(0 0 0 / 0.1), 0 2px 4px -2px rgb(0 0 0 / 0.1); }
+        .leaflet-routing-container { display: none !important; }
+        .loader { border: 5px solid #f3f3f3; border-top: 5px solid #3498db; border-radius: 50%; width: 50px; height: 50px; animation: spin 1s linear infinite; }
+        @keyframes spin { 0% { transform: rotate(0deg); } 100% { transform: rotate(360deg); } }
+    </style>
+</head>
+<body class="p-4 md:p-8">
+
+    <div id="loader-overlay" class="fixed inset-0 bg-black bg-opacity-50 z-50 flex items-center justify-center hidden">
+        <div class="loader"></div>
+    </div>
+
+    <div id="landing-page" class="fixed inset-0 bg-gray-800 flex items-center justify-center cursor-pointer z-50 transition-opacity duration-500">
+        <img src="https://i.imgur.com/your-image-id.jpg" alt="Bienvenida a OPTICENTRO" class="w-full h-full object-cover" onerror="this.onerror=null;this.src='https://placehold.co/1920x1080/2d3748/ffffff?text=OPTICENTRO%0A(Haga+clic+para+ingresar)';">
+        <div class="absolute inset-0 bg-black bg-opacity-40 flex items-center justify-center">
+            <div class="text-center">
+                <h1 class="text-5xl md:text-7xl font-bold text-white mb-4">OPTICENTRO 🚛</h1>
+                <p class="text-xl md:text-2xl text-gray-200">Haga clic en cualquier lugar para comenzar</p>
+            </div>
+        </div>
+    </div>
+
+    <div id="app-container" class="max-w-7xl mx-auto bg-white rounded-2xl shadow-lg p-6 md:p-8 hidden">
+        <header class="border-b pb-6 mb-6">
+            <h1 class="text-3xl font-bold text-gray-800">OPTICENTRO</h1>
+            <p class="text-gray-500 mt-1">Planificación de Carga, Pedidos, Rutas y Cronograma</p>
+        </header>
+
+        <nav class="flex flex-wrap gap-2 border-b pb-4 mb-6">
+            <button data-target="carga" class="nav-button bg-gray-200 text-gray-700 px-4 py-2 rounded-lg"><i class="fas fa-truck-ramp-box mr-2"></i>Carga de Camión</button>
+            <button data-target="pedido" class="nav-button bg-gray-200 text-gray-700 px-4 py-2 rounded-lg"><i class="fas fa-file-import mr-2"></i>Pedido a San Justo</button>
+            <button data-target="altas" class="nav-button bg-gray-200 text-gray-700 px-4 py-2 rounded-lg"><i class="fas fa-file-circle-plus mr-2"></i>Altas Pendientes</button>
+            <button data-target="rutas" class="nav-button bg-blue-600 text-white px-4 py-2 rounded-lg shadow-sm"><i class="fas fa-route mr-2"></i>Optimización de Rutas</button>
+            <button data-target="cronograma" class="nav-button bg-gray-200 text-gray-700 px-4 py-2 rounded-lg"><i class="fas fa-calendar-alt mr-2"></i>Cronograma</button>
+            <button data-target="reportes" class="nav-button bg-gray-200 text-gray-700 px-4 py-2 rounded-lg"><i class="fas fa-file-export mr-2"></i>Reportes</button>
+        </nav>
+
+        <main>
+            <!-- El contenido de las secciones se inyectará aquí dinámicamente -->
+        </main>
+    </div>
+
+    <!-- Modals -->
+    <div id="calendar-modal" class="modal">
+        <!-- Contenido del modal del calendario se inyectará aquí -->
+    </div>
+
+<script>
+document.addEventListener('DOMContentLoaded', () => {
+    
+    // --- TEMPLATES HTML PARA LAS SECCIONES ---
+    const templates = {
+        carga: `
+            <div class="grid grid-cols-1 xl:grid-cols-2 gap-8">
+                <div class="space-y-6">
+                    <div class="bg-gray-50 p-4 rounded-lg border">
+                        <h3 class="font-bold text-lg mb-2 text-gray-800">CARGA CON ORIGEN NQN (SUBIR)</h3>
+                         <table class="w-full text-sm">
+                            <thead class="border-b"><tr class="text-gray-600"><th class="py-2 font-semibold text-left">Destino</th><th class="py-2 font-semibold">Tubos</th><th class="py-2 font-semibold">Cuadros</th></tr></thead>
+                            <tbody>
+                                <tr><td class="py-1 pr-2 font-medium">CRI</td><td><input type="number" id="subir_cri_tubos" class="form-input" value="0" min="0"></td><td><input type="number" id="subir_cri_cuadros" class="form-input" value="0" min="0"></td></tr>
+                                <tr><td class="py-1 pr-2 font-medium">BBL</td><td><input type="number" id="subir_bbl_tubos" class="form-input" value="0" min="0"></td><td><input type="number" id="subir_bbl_cuadros" class="form-input" value="0" min="0"></td></tr>
+                                <tr><td class="py-1 pr-2 font-medium">NQN</td><td><input type="number" id="subir_nqn_tubos" class="form-input" value="0" min="0"></td><td><input type="number" id="subir_nqn_cuadros" class="form-input" value="0" min="0"></td></tr>
+                            </tbody>
+                        </table>
+                        <h3 class="font-bold text-lg mt-4 mb-2 text-gray-800">GARRAFAS (SUBIR)</h3>
+                        <table class="w-full text-sm">
+                           <tbody>
+                               <tr><td class="py-1 pr-2 font-medium">Garrafas 45kg</td><td><input type="number" id="subir_g45" class="form-input" value="0" min="0"></td></tr>
+                               <tr><td class="py-1 pr-2 font-medium">Garrafas 30kg</td><td><input type="number" id="subir_g30" class="form-input" value="0" min="0"></td></tr>
+                               <tr><td class="py-1 pr-2 font-medium">Garrafas 15kg</td><td><input type="number" id="subir_g15" class="form-input" value="0" min="0"></td></tr>
+                           </tbody>
+                       </table>
+                    </div>
+                    <div class="bg-gray-50 p-4 rounded-lg border">
+                        <h3 class="font-bold text-lg mb-2 text-gray-800">CARGA CON ORIGEN BBL/SJ/MP (BAJAR)</h3>
+                         <table class="w-full text-sm">
+                            <thead class="border-b"><tr class="text-gray-600"><th class="py-2 font-semibold text-left">Origen</th><th class="py-2 font-semibold">Tubos</th><th class="py-2 font-semibold">Cuadros</th></tr></thead>
+                            <tbody>
+                                <tr><td class="py-1 pr-2 font-medium">BBL</td><td><input type="number" id="bajar_bbl_tubos" class="form-input" value="0" min="0"></td><td><input type="number" id="bajar_bbl_cuadros" class="form-input" value="0" min="0"></td></tr>
+                                <tr><td class="py-1 pr-2 font-medium">CRI</td><td><input type="number" id="bajar_cri_tubos" class="form-input" value="0" min="0"></td><td><input type="number" id="bajar_cri_cuadros" class="form-input" value="0" min="0"></td></tr>
+                                <tr><td class="py-1 pr-2 font-medium">NQN</td><td><input type="number" id="bajar_nqn_tubos" class="form-input" value="0" min="0"></td><td><input type="number" id="bajar_nqn_cuadros" class="form-input" value="0" min="0"></td></tr>
+                            </tbody>
+                         </table>
+                         <h3 class="font-bold text-lg mt-4 mb-2 text-gray-800">GARRAFAS (BAJAR)</h3>
+                        <table class="w-full text-sm">
+                           <tbody>
+                               <tr><td class="py-1 pr-2 font-medium">Garrafas 45kg</td><td><input type="number" id="bajar_g45" class="form-input" value="0" min="0"></td></tr>
+                               <tr><td class="py-1 pr-2 font-medium">Garrafas 30kg</td><td><input type="number" id="bajar_g30" class="form-input" value="0" min="0"></td></tr>
+                               <tr><td class="py-1 pr-2 font-medium">Garrafas 15kg</td><td><input type="number" id="bajar_g15" class="form-input" value="0" min="0"></td></tr>
+                           </tbody>
+                       </table>
+                    </div>
+                </div>
+                <div class="space-y-4 sticky top-8">
+                     <div class="bg-blue-100 p-4 rounded-lg border border-blue-300">
+                        <h3 class="font-bold text-lg mb-2 text-blue-900">TOTALES</h3>
+                        <table class="w-full text-sm">
+                           <thead class="border-b-2 border-blue-200"><tr class="text-blue-800"><th class="py-1 font-semibold text-left">Tipo</th><th class="py-1 font-semibold text-center">SUBIR</th><th class="py-1 font-semibold text-center">BAJAR</th></tr></thead>
+                           <tbody>
+                               <tr><td class="py-1 pr-2">Total Tubos:</td><td><input type="text" id="total_subir_tubos" class="form-input bg-gray-200" readonly></td><td><input type="text" id="total_bajar_tubos" class="form-input bg-gray-200" readonly></td></tr>
+                               <tr><td class="py-1 pr-2">Total Cuadros:</td><td><input type="text" id="total_subir_cuadros" class="form-input bg-gray-200" readonly></td><td><input type="text" id="total_bajar_cuadros" class="form-input bg-gray-200" readonly></td></tr>
+                               <tr><td class="py-1 pr-2">Total Garrafas:</td><td><input type="text" id="total_subir_garrafas" class="form-input bg-gray-200" readonly></td><td><input type="text" id="total_bajar_garrafas" class="form-input bg-gray-200" readonly></td></tr>
+                               <tr class="font-semibold border-t-2 border-blue-200"><td class="py-1 pr-2">TOTAL CANASTOS:</td><td><input type="text" id="total_subir" class="form-input bg-gray-200" readonly></td><td><input type="text" id="total_bajar" class="form-input bg-gray-200" readonly></td></tr>
+                           </tbody>
+                        </table>
+                    </div>
+                    <div class="grid grid-cols-1 gap-6">
+                        <div>
+                            <h3 class="font-bold text-lg text-gray-800 text-center mb-2">Intercentro (Capacidad: 36 Canastos)</h3>
+                            <div id="truck-grid" class="truck-grid"></div>
+                            <div id="capacity-message" class="p-2 mt-2 rounded-lg text-center font-bold"></div>
+                        </div>
+                        <div>
+                            <h3 class="font-bold text-lg text-gray-800 text-center mb-2">Zonal (Capacidad: 14 Canastos)</h3>
+                            <div id="zonal-truck-grid" class="truck-grid" style="height: 120px; grid-template-columns: repeat(7, 1fr); grid-template-rows: repeat(2, 1fr);"></div>
+                            <div id="zonal-capacity-message" class="p-2 mt-2 rounded-lg text-center font-bold"></div>
+                        </div>
+                    </div>
+                </div>
+            </div>`,
+        pedido: `
+            <h2 class="text-2xl font-bold text-gray-800 mb-2">Pedido a San Justo (BAI)</h2>
+            <p class="text-gray-600 mb-4">Agrega gases al pedido de forma manual. La información se consolidará en la tabla dinámica y luego se usará en la pestaña 'Optimización de Rutas'.</p>
+            
+            <div class="card mb-6">
+                <h2 class="text-xl font-semibold mb-4 border-b pb-2"><i class="fa-solid fa-gas-pump mr-2"></i>Agregar Gas Manualmente</h2>
+                <div id="add-gas-form-container" class="bg-gray-50 p-4 rounded-lg border">
+                     <form id="add-gas-form" class="grid grid-cols-1 md:grid-cols-4 gap-4 items-end">
+                         <div><label for="gas-destino" class="block text-sm font-medium">Destino</label><select id="gas-destino" class="form-input w-full mt-1"><option>NEUQUEN</option><option>COMODORO</option><option>BAHIA BLANCA</option><option>SAN JUSTO</option><option>METAL PILAR</option><option>OXIGENO PATAGONIA</option></select></div>
+                         <div>
+                            <label for="gas-input" class="block text-sm font-medium">Tipo de Gas</label>
+                            <input id="gas-input" class="form-input w-full mt-1" list="gas-list" placeholder="Seleccione o escriba un gas...">
+                            <datalist id="gas-list"></datalist>
+                        </div>
+                         <div><label for="gas-cantidad" class="block text-sm font-medium">Cantidad</label><input type="number" id="gas-cantidad" class="form-input w-full mt-1" min="1" value="1" required></div>
+                         <button type="submit" class="bg-green-600 text-white px-4 py-2 rounded-lg hover:bg-green-700 w-full">Agregar Gas</button>
+                     </form>
+                </div>
+            </div>
+            
+            <div class="card mb-6">
+                <h2 class="text-xl font-semibold mb-4 border-b pb-2"><i class="fa-solid fa-list-check mr-2"></i>Gestionar Lista de Gases</h2>
+                 <p class="text-sm text-gray-600 mb-4">Si un gas no está en la lista de autocompletar, agréguelo aquí para futuras sesiones.</p>
+                <div id="add-new-gas-form-container" class="bg-gray-50 p-4 rounded-lg border">
+                     <form id="add-new-gas-form" class="grid grid-cols-1 md:grid-cols-3 gap-4 items-end">
+                         <div><label for="new-gas-code" class="block text-sm font-medium">Código de Artículo</label><input type="text" id="new-gas-code" class="form-input w-full mt-1" required></div>
+                         <div><label for="new-gas-name" class="block text-sm font-medium">Nombre del Gas</label><input type="text" id="new-gas-name" class="form-input w-full mt-1" required></div>
+                         <button type="submit" class="bg-indigo-600 text-white px-4 py-2 rounded-lg hover:bg-indigo-700 w-full">Agregar a la Lista</button>
+                     </form>
+                </div>
+            </div>
+
+            <div class="card mb-6">
+                <h2 class="text-xl font-semibold mb-4 border-b pb-2"><i class="fa-solid fa-clipboard-check mr-2"></i>Pedido Preliminar</h2>
+                <div id="tabla-preliminar-container" class="max-h-96 overflow-x-auto">
+                    <p class="text-center text-gray-500">Los gases agregados aparecerán aquí.</p>
+                </div>
+                 <button id="btn-create-pivot" class="w-full mt-4 bg-blue-600 text-white font-bold py-2 px-4 rounded-md hover:bg-blue-700 transition-colors hidden">
+                    <i class="fas fa-sync-alt mr-2"></i>Crear Tabla Dinámica y Gráfico
+                </button>
+            </div>
+
+            <!-- Area de resultados -->
+            <div id="analysis-section" class="grid grid-cols-1 lg:grid-cols-2 gap-6 hidden">
+                <div class="card">
+                     <h2 class="text-xl font-semibold mb-4 border-b pb-2"><i class="fa-solid fa-table-cells mr-2"></i>Pedido Procesado (Tabla Dinámica)</h2>
+                     <div id="tabla-dinamica-container" class="max-h-96 overflow-x-auto"></div>
+                </div>
+                <div class="card">
+                    <h2 class="text-xl font-semibold"><i class="fa-solid fa-chart-pie mr-2"></i>Capacidad del Camión</h2>
+                    <div id="demand-chart-container" class="relative h-96">
+                        <canvas id="demand-chart"></canvas>
+                    </div>
+                </div>
+            </div>
+             <div id="confirm-section" class="card mt-6 hidden">
+                <button id="btn-confirmar-pedido" class="w-full bg-green-600 text-white font-bold py-2 px-4 rounded-md hover:bg-green-700 transition-colors">
+                    <i class="fa-solid fa-check mr-2"></i>Confirmar Pedido y Exportar PDF
+                </button>
+            </div>`,
+        altas: `
+             <h2 class="text-2xl font-bold text-gray-800 mb-2">Altas Pendientes desde San Justo (BAI)</h2>
+             <p class="text-gray-600 mb-4">Añade aquí los productos nuevos que deben ser enviados a las sucursales del sur.</p>
+             <div class="bg-gray-50 p-4 rounded-lg border mb-6">
+                 <form id="add-alta-form" class="grid grid-cols-1 md:grid-cols-4 gap-4 items-end">
+                     <div><label for="alta-destino" class="block text-sm font-medium">Destino</label><select id="alta-destino" class="form-input w-full mt-1"><option>NQN</option><option>CRI</option><option>BBL</option></select></div>
+                     <div><label for="alta-gas" class="block text-sm font-medium">Nombre del Gas</label><input type="text" id="alta-gas" class="form-input w-full mt-1" required></div>
+                     <div><label for="alta-cantidad" class="block text-sm font-medium">Cantidad</label><input type="number" id="alta-cantidad" class="form-input w-full mt-1" min="1" required></div>
+                     <button type="submit" class="bg-green-600 text-white px-4 py-2 rounded-lg hover:bg-green-700 w-full">Agregar Alta</button>
+                 </form>
+             </div>
+             <div class="overflow-x-auto">
+                 <table class="w-full text-sm text-left">
+                     <thead class="text-xs text-gray-700 uppercase bg-gray-50">
+                         <tr>
+                             <th class="px-4 py-2">Destino</th>
+                             <th class="px-4 py-2">Nombre del Gas</th>
+                             <th class="px-4 py-2">Cantidad</th>
+                             <th class="px-4 py-2">Acción</th>
+                         </tr>
+                     </thead>
+                     <tbody id="altas-table-body"></tbody>
+                     <tfoot id="altas-table-footer" class="bg-gray-200 font-bold"></tfoot>
+                 </table>
+             </div>`,
+        rutas: `
+            <div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
+                <!-- Columna Izquierda: Panel de Control -->
+                <div class="lg:col-span-1">
+                     <!-- Gestión de Vehículo/Almacén -->
+                    <div class="card">
+                         <h2 class="text-xl font-semibold mb-4 border-b pb-2"><i class="fa-solid fa-warehouse mr-2"></i>Punto de Partida y Vehículo</h2>
+                         <div class="space-y-4">
+                            <div>
+                                <label class="block text-sm font-medium text-gray-700 mb-1">Seleccionar Punto de Partida Existente</label>
+                                <select id="select-punto-partida" class="form-input w-full">
+                                    <option value="">O ingrese uno nuevo manualmente...</option>
+                                </select>
+                            </div>
+                            <input type="text" id="partida-nombre" placeholder="Nombre del Punto de Partida" class="form-input w-full">
+                            <div class="grid grid-cols-2 gap-4">
+                                <input type="number" step="any" id="partida-lat" placeholder="Latitud" class="form-input w-full">
+                                <input type="number" step="any" id="partida-lon" placeholder="Longitud" class="form-input w-full">
+                            </div>
+                            <div>
+                                <label class="block text-sm font-medium text-gray-700 mb-2">Selección de Vehículo</label>
+                                <div class="flex items-center space-x-4">
+                                    <label class="flex items-center">
+                                        <input type="radio" name="vehiculo" value="14" class="form-radio" checked>
+                                        <span class="ml-2">ZONAL (14 ESPACIOS)</span>
+                                    </label>
+                                    <label class="flex items-center">
+                                        <input type="radio" name="vehiculo" value="36" class="form-radio">
+                                        <span class="ml-2">INTERCENTRO (36 ESPACIOS)</span>
+                                    </label>
+                                </div>
+                            </div>
+                         </div>
+                    </div>
+                     <!-- Planificación del Viaje -->
+                    <div class="card">
+                        <h2 class="text-xl font-semibold mb-4 border-b pb-2"><i class="fa-solid fa-route mr-2"></i>Planificación del Viaje</h2>
+                        <p class="text-sm text-gray-600 mb-4">Seleccione las sucursales que desea incluir en la ruta.</p>
+                        <div id="sucursales-a-visitar" class="max-h-60 overflow-y-auto mb-4 space-y-2">
+                            <!-- Checkboxes will be rendered here by JS -->
+                        </div>
+                        <button id="btn-optimizar-ruta" class="w-full bg-orange-500 text-white font-bold py-3 px-4 rounded-md hover:bg-orange-600 transition-colors text-lg">
+                            <i class="fa-solid fa-route mr-2"></i>CREAR ruta
+                        </button>
+                    </div>
+                    <!-- Gestión de Sucursales -->
+                    <div class="card">
+                        <h2 class="text-xl font-semibold mb-4 border-b pb-2"><i class="fa-solid fa-store mr-2"></i>Gestión de Sucursales</h2>
+                        <p class="text-sm text-gray-600 mb-4">Las sucursales principales ya están cargadas. Puedes agregar o eliminar según necesites.</p>
+                         <div class="mb-4">
+                            <label for="sucursal-predefinida-select" class="block text-sm font-medium text-gray-700 mb-1">Cargar datos desde sucursal predefinida</label>
+                            <select id="sucursal-predefinida-select" class="form-input w-full">
+                                <!-- Options populated by JS -->
+                            </select>
+                        </div>
+                        <form id="form-sucursal" class="space-y-4 border-t pt-4">
+                            <input type="text" id="sucursal-nombre" placeholder="Nombre de la Sucursal" class="w-full p-2 border rounded-md" required>
+                            <input type="text" id="sucursal-direccion" placeholder="Dirección (Referencia)" class="w-full p-2 border rounded-md">
+                            <div class="grid grid-cols-2 gap-4">
+                                <input type="number" step="any" id="sucursal-lat" placeholder="Latitud" class="w-full p-2 border rounded-md" required>
+                                <input type="number" step="any" id="sucursal-lon" placeholder="Longitud" class="w-full p-2 border rounded-md" required>
+                            </div>
+                            <p class="text-xs text-gray-500 text-center">Haga clic en el mapa para autocompletar la latitud y longitud.</p>
+                            <button type="submit" class="w-full bg-blue-600 text-white font-bold py-2 px-4 rounded-md hover:bg-blue-700 transition-colors">
+                                <i class="fa-solid fa-plus mr-2"></i>Agregar Sucursal
+                            </button>
+                        </form>
+                        <div id="lista-sucursales" class="mt-6 max-h-60 overflow-y-auto"></div>
+                    </div>
+                </div>
+
+                <!-- Columna Derecha: Visualización -->
+                <div class="lg:col-span-2">
+                    <div id="map"></div>
+                    <div id="panel-resultados" class="card mt-6">
+                        <h2 class="text-xl font-semibold mb-2">Resultados de la Optimización</h2>
+                        <div id="resultados-contenido">
+                             <p class="text-sm text-gray-500 text-center">Las rutas optimizadas se mostrarán aquí.</p>
+                        </div>
+                    </div>
+                </div>
+            </div>`,
+        cronograma: `
+             <h2 class="text-2xl font-bold text-gray-800 mb-4">Cronograma de Viajes</h2>
+             <div class="flex justify-between items-center mb-4">
+                <button id="prev-month" class="px-3 py-1 bg-gray-200 rounded-lg">&lt;</button>
+                <h3 id="month-year-title" class="text-xl font-semibold"></h3>
+                <button id="next-month" class="px-3 py-1 bg-gray-200 rounded-lg">&gt;</button>
+             </div>
+             <div id="calendar-container"></div>`,
+        reportes: `
+             <h2 class="text-2xl font-bold text-gray-800 mb-2">Exportar Reportes</h2>
+             <p class="text-gray-600 mb-4">Genere un reporte completo con los datos actuales de la aplicación.</p>
+             <div class="card">
+                 <div class="flex flex-wrap gap-4">
+                    <button id="export-xlsx" class="bg-green-600 text-white px-4 py-2 rounded-lg hover:bg-green-700 flex items-center gap-2"><i class="fas fa-file-excel"></i>Exportar a XLSX</button>
+                    <button id="export-pdf" class="bg-red-600 text-white px-4 py-2 rounded-lg hover:bg-red-700 flex items-center gap-2"><i class="fas fa-file-pdf"></i>Exportar a PDF</button>
+                 </div>
+             </div>`
+    };
+
+    const modalTemplate = `
+        <div class="modal-content">
+            <h3 class="text-lg font-bold mb-4" id="modal-title"></h3>
+            <div><label for="event-text" class="block text-sm font-medium">Evento:</label><input type="text" id="event-text" class="form-input w-full mt-1 text-left px-2"></div>
+            <div class="mt-2"><label for="event-color" class="block text-sm font-medium">Color:</label><select id="event-color" class="w-full mt-1 p-2 border rounded-lg">
+                <option value="bg-blue-500">Azul</option><option value="bg-green-500">Verde</option><option value="bg-yellow-500">Amarillo</option>
+                <option value="bg-red-500">Rojo</option><option value="bg-purple-500">Púrpura</option>
+            </select></div>
+            <div class="flex justify-end gap-2 mt-4">
+                 <button id="delete-event-btn" class="bg-red-500 text-white px-4 py-2 rounded-lg">Borrar</button>
+                 <button id="close-modal-btn" class="bg-gray-500 text-white px-4 py-2 rounded-lg">Cancelar</button>
+                 <button id="save-event-btn" class="bg-blue-600 text-white px-4 py-2 rounded-lg">Guardar</button>
+            </div>
+        </div>`;
+
+    document.getElementById('calendar-modal').innerHTML = modalTemplate;
+    const mainContainer = document.querySelector('main');
+    const navButtons = document.querySelectorAll('.nav-button');
+    const sections = {};
+
+    // --- ESTADO GLOBAL Y FUNCIONES COMUNES ---
+    const UISTATE = {
+        sucursales: [],
+        paradasConfirmadas: [],
+        pedidoProcesado: [],
+        pedidoPreliminar: [],
+        gasList: [],
+        map: null,
+        layers: { sucursales: L.layerGroup(), puntoPartida: L.layerGroup(), rutas: L.layerGroup() }
+    };
+    window.rutasMap = UISTATE.map;
+
+    const loadFromLS = (key, defaultValue) => JSON.parse(localStorage.getItem(key)) || defaultValue;
+    const saveToLS = (key, data) => localStorage.setItem(key, JSON.stringify(data));
+    
+    
+    function showSection(targetId) {
+        Object.values(sections).forEach(s => s.classList.remove('active'));
+        
+        if (!sections[targetId]) {
+            const section = document.createElement('section');
+            section.id = targetId;
+            section.className = 'main-content';
+            section.innerHTML = templates[targetId];
+            mainContainer.appendChild(section);
+            sections[targetId] = section;
+            
+            // Inicializar la vista la primera vez que se carga
+            switch (targetId) {
+                case 'carga': initCargaView(); break;
+                case 'pedido': initPedidoView(); break;
+                case 'altas': initAltasView(); break;
+                case 'rutas': initRutasView(); break;
+                case 'cronograma': initCronogramaView(); break;
+                case 'reportes': initReportesView(); break;
+            }
+        }
+        
+        sections[targetId].classList.add('active');
+        
+        navButtons.forEach(btn => {
+            btn.classList.toggle('bg-blue-600', btn.dataset.target === targetId);
+            btn.classList.toggle('text-white', btn.dataset.target === targetId);
+            btn.classList.toggle('bg-gray-200', btn.dataset.target !== targetId);
+            btn.classList.toggle('text-gray-700', btn.dataset.target !== targetId);
+        });
+
+        if (targetId === 'rutas' && window.rutasMap) {
+            setTimeout(() => window.rutasMap.invalidateSize(), 10);
+        }
+    }
+    navButtons.forEach(button => button.addEventListener('click', () => showSection(button.dataset.target)));
+    
+    // --- VISTA: CARGA DE CAMIÓN ---
+    function initCargaView() {
+        document.querySelectorAll('#carga .form-input').forEach(input => {
+            if(!input.readOnly) input.addEventListener('input', updateCargaCalculations);
+        });
+        updateCargaCalculations();
+    }
+
+    function updateCargaCalculations() {
+        const getVal = (id) => {
+            const el = document.getElementById(id);
+            return el ? parseInt(el.value) || 0 : 0;
+        };
+        const tubosToCanastos = t => Math.ceil(t / 8);
+        const cuadrosToCanastos = c => c * 1.5;
+        const g45ToCanastos = g => Math.ceil(g / 2);
+        const g30ToCanastos = g => Math.ceil(g / 3);
+        const g15ToCanastos = g => Math.ceil(g / 4);
+
+        // Calculo para SUBIR
+        const subirTubos = getVal('subir_cri_tubos') + getVal('subir_bbl_tubos') + getVal('subir_nqn_tubos');
+        const subirCuadros = getVal('subir_cri_cuadros') + getVal('subir_bbl_cuadros') + getVal('subir_nqn_cuadros');
+        const subirGarrafas = getVal('subir_g45') + getVal('subir_g30') + getVal('subir_g15');
+        const canastosSubir = tubosToCanastos(subirTubos) + cuadrosToCanastos(subirCuadros) + 
+                             g45ToCanastos(getVal('subir_g45')) + g30ToCanastos(getVal('subir_g30')) + g15ToCanastos(getVal('subir_g15'));
+        
+        // Calculo para BAJAR
+        const bajarTubos = getVal('bajar_bbl_tubos') + getVal('bajar_cri_tubos') + getVal('bajar_nqn_tubos');
+        const bajarCuadros = getVal('bajar_bbl_cuadros') + getVal('bajar_cri_cuadros') + getVal('bajar_nqn_cuadros');
+        const bajarGarrafas = getVal('bajar_g45') + getVal('bajar_g30') + getVal('bajar_g15');
+        const canastosBajar = tubosToCanastos(bajarTubos) + cuadrosToCanastos(bajarCuadros) + 
+                              g45ToCanastos(getVal('bajar_g45')) + g30ToCanastos(getVal('bajar_g30')) + g15ToCanastos(getVal('bajar_g15'));
+
+        // Actualizar los campos de totales
+        document.getElementById('total_subir_tubos').value = subirTubos;
+        document.getElementById('total_subir_cuadros').value = subirCuadros;
+        document.getElementById('total_subir_garrafas').value = subirGarrafas;
+        document.getElementById('total_subir').value = Math.ceil(canastosSubir);
+        
+        document.getElementById('total_bajar_tubos').value = bajarTubos;
+        document.getElementById('total_bajar_cuadros').value = bajarCuadros;
+        document.getElementById('total_bajar_garrafas').value = bajarGarrafas;
+        document.getElementById('total_bajar').value = Math.ceil(canastosBajar);
+
+        renderTruckVisuals(canastosSubir, canastosBajar, 'truck-grid', 'capacity-message', 36);
+        renderTruckVisuals(canastosSubir, canastosBajar, 'zonal-truck-grid', 'zonal-capacity-message', 14);
+    }
+
+    function renderTruckVisuals(totalSubir, totalBajar, gridId, messageId, totalCapacity) {
+        const truckGrid = document.getElementById(gridId);
+        const capacityMessage = document.getElementById(messageId);
+        if (!truckGrid || !capacityMessage) return;
+        truckGrid.innerHTML = '';
+        const totalLoad = Math.ceil(totalSubir) + Math.ceil(totalBajar);
+
+        for (let i = 0; i < totalCapacity; i++) {
+            const slot = document.createElement('div');
+            slot.className = 'truck-slot';
+            if (i < Math.ceil(totalSubir)) slot.classList.add('bg-teal-500');
+            if (i >= totalCapacity - Math.ceil(totalBajar)) slot.classList.add('bg-indigo-500');
+            truckGrid.appendChild(slot);
+        }
+        
+        if (totalLoad > totalCapacity) {
+            capacityMessage.textContent = '¡SOBRECARGA!';
+            capacityMessage.className = 'p-2 mt-2 rounded-lg text-center font-bold text-lg bg-red-200 text-red-800';
+        } else {
+            const freeSpace = totalCapacity - totalLoad;
+            capacityMessage.textContent = `Espacio libre: ${freeSpace} canastos.`;
+            capacityMessage.className = 'p-2 mt-2 rounded-lg text-center font-bold text-lg bg-green-200 text-green-800';
+        }
+    }
+
+    // --- VISTA: PEDIDO A SAN JUSTO ---
+    const DEFAULT_GAS_LIST = [
+        { "code": "28710300", "name": "Protoxido de Nitrogeno Alphagaz 1 Industrial Tubo30Kg" }, { "code": "110400000", "name": "Oxigeno A Industrial Exportacion Lq Granel" }, { "code": "111700000", "name": "Oxigeno Industrial Cañeria" }, { "code": "111800000", "name": "Oxigeno Industrial No Criogenico" }, { "code": "111900000", "name": "Oxigeno Gran Masa" }, { "code": "112100100", "name": "Oxigeno Medicinal Compact 1 Tubo" }, { "code": "112100120", "name": "Oxigeno Medicinal Compact 1,2 Tubo" }, { "code": "112500100", "name": "Oxigeno Medicinal Compact 5 Tubo" }, { "code": "112500500", "name": "Oxigeno Medicinal Compact 5 Tubo" }, { "code": "112800100", "name": "Oxigeno Medicinal Compact Tubo" }, { "code": "112800800", "name": "Oxigeno Medicinal Compact 8 Tubo" }, { "code": "113100100", "name": "Oxigeno A Industrial Tubo 1,0 m3" }, { "code": "113100106", "name": "Oxigeno A Industrial Tubo 1,06 m3" }, { "code": "113100120", "name": "Oxigeno A Industrial Tubo 1,2 m3" }, { "code": "113100210", "name": "Oxigeno A Industrial Tubo 2,1 m3" }, { "code": "113100213", "name": "Oxigeno A Industrial Tubo 2.13 m3" }, { "code": "113100220", "name": "Oxigeno A Industrial Tubo 2.2 m3" }, { "code": "113100320", "name": "Oxigeno A Industrial Tubo 3,2 m3" }, { "code": "113100420", "name": "Oxigeno A Industrial Tubo 4,2 m3" }, { "code": "113100423", "name": "Oxigeno A Industrial Tubo 4.23 m3" }, { "code": "113100530", "name": "Oxigeno A Industrial Tubo 5.3 m3" }, { "code": "113100640", "name": "Oxigeno A Industrial Tubo 6,4 m3" }, { "code": "113100700", "name": "Oxigeno A Industriai Tubo 7.m3" }, { "code": "113100750", "name": "Oxigeno A Industrial Tubo 7,5 m3" }, { "code": "113100800", "name": "Oxigeno A Industrial Tubo 8.0 m3" }, { "code": "113100850", "name": "Oxigeno A Industrial Tubo 8.5 m3" }, { "code": "113101060", "name": "Oxigeno A Industrial Tubo 10.6 m3" }, { "code": "113204800", "name": "Oxigeno A Industrial Cuadro 48 m3" }, { "code": "113206400", "name": "Oxigeno A Industrial Cuadro 64 m3" }, { "code": "113206800", "name": "Oxigeno A Industrial Cuadro 68 m3" }, { "code": "113207200", "name": "Oxigeno A Industrial Cuadro 72 m3" }, { "code": "113207600", "name": "Oxigeno A Industrial Cuadro 76 m3" }, { "code": "113207700", "name": "Oxigeno A Industrial Cuadro 77 m3" }, { "code": "113207900", "name": "Oxigeno A Industrial Cuadro 79 m3" }, { "code": "113208400", "name": "Oxigeno A Industrial Cuadro 84 m3" }, { "code": "113209000", "name": "Oxigeno A industrial Cuadro 90 ma" }, { "code": "113209540", "name": "Oxigeno A Industrial Cuadro 95.4 m3" }, { "code": "113211000", "name": "Oxigeno A Industrial Cuadro 110 m3" }, { "code": "113211600", "name": "Oxigeno A Industrial Cuadro 116 m3" }, { "code": "113212000", "name": "Oxigeno A Industrial Cuadro 120 m3" }, { "code": "113212500", "name": "Oxigeno A Industrial Cuadro 125 m3" }, { "code": "113212800", "name": "Oxigeno A Industrial Cuadro 128 m3" }, { "code": "113217000", "name": "Oxigeno A Industrial Cuadro 170 m3" }, { "code": "113291696", "name": "Oxigeno A Industrial Cuadro 169.6 m3" }, { "code": "113400000", "name": "Oxigeno A Industrial Lq Granel" }, { "code": "113500000", "name": "Oxigeno A La Pequeño Recipiente Industrial" }, { "code": "113501000", "name": "Oxigeno A La Pequeño Recipiente Industrial 10,0 Lt" }, { "code": "113502000", "name": "Oxigeno A Lq Pequeño Recipiente Industrial 20,0 Lt" }, { "code": "113503000", "name": "Oxigeno A Lq Pequeño Recipiente Industrial 30,0 Lt" }, { "code": "113504000", "name": "Oxigeno A La Pequeño Recipiente Industrial 40.0 Lt" }, { "code": "113505000", "name": "Oxigeno A La Pequeño Recipiente Industrial 50.0 Lt" }, { "code": "113613000", "name": "Oxigeno A Industrial Sac Movil 130 m3" }, { "code": "113615000", "name": "Oxigeno A Industrial Sac Movil 150 m3" }, { "code": "113618000", "name": "Oxigeno A Industrial Sac Movil 180 m3" }, { "code": "113800000", "name": "Oxigeno Vrac Gran Masa" }
+    ];
+
+    function initPedidoView() {
+        UISTATE.gasList = loadFromLS('customGasList', DEFAULT_GAS_LIST);
+        UISTATE.pedidoPreliminar = [];
+        UISTATE.pedidoProcesado = [];
+        
+        const btnConfirmarPedido = document.getElementById('btn-confirmar-pedido');
+        const addGasForm = document.getElementById('add-gas-form');
+        const gasDataList = document.getElementById('gas-list');
+        const addNewGasForm = document.getElementById('add-new-gas-form');
+        const btnCreatePivot = document.getElementById('btn-create-pivot');
+
+        function populateGasDatalist() {
+            gasDataList.innerHTML = UISTATE.gasList.map(gas => `<option value="${gas.code} - ${gas.name}"></option>`).join('');
+        }
+        
+        addGasForm.addEventListener('submit', (e) => {
+            e.preventDefault();
+            const destino = document.getElementById('gas-destino').value;
+            const gasInputValue = document.getElementById('gas-input').value;
+            const cantidad = parseInt(document.getElementById('gas-cantidad').value, 10);
+            
+            if (!gasInputValue.trim() || !cantidad || cantidad <= 0) {
+                alert("Por favor, ingrese un tipo de gas y una cantidad válida.");
+                return;
+            }
+            
+            let gasCode = 'CUSTOM';
+            let gasName = gasInputValue.trim();
+
+            const selectedGas = UISTATE.gasList.find(g => `${g.code} - ${g.name}` === gasInputValue);
+            if (selectedGas) {
+                gasCode = selectedGas.code;
+                gasName = selectedGas.name;
+            }
+            
+            UISTATE.pedidoPreliminar.push({ id: Date.now(), 'Id. Producto': gasCode, Producto: gasName, 'Localización destino': destino, Cantidad: cantidad });
+            renderPreliminaryTable(UISTATE.pedidoPreliminar);
+            
+            document.getElementById('gas-input').value = '';
+            document.getElementById('gas-cantidad').value = '1';
+        });
+
+        addNewGasForm.addEventListener('submit', (e) => {
+            e.preventDefault();
+            const newCode = document.getElementById('new-gas-code').value.trim();
+            const newName = document.getElementById('new-gas-name').value.trim();
+            if (newCode && newName && !UISTATE.gasList.some(g => g.code === newCode)) {
+                UISTATE.gasList.push({ code: newCode, name: newName });
+                saveToLS('customGasList', UISTATE.gasList);
+                populateGasDatalist();
+                alert(`Gas "${newName}" agregado a la lista.`);
+                e.target.reset();
+            } else {
+                alert('El código del gas no puede estar vacío o ya existe.');
+            }
+        });
+
+        if(btnCreatePivot) {
+            btnCreatePivot.addEventListener('click', () => {
+                const analysisSection = document.getElementById('analysis-section');
+                const confirmSection = document.getElementById('confirm-section');
+                analysisSection.classList.remove('hidden');
+                confirmSection.classList.remove('hidden');
+                
+                UISTATE.pedidoProcesado = [...UISTATE.pedidoPreliminar]; // Update processed data
+                renderPivotTable(UISTATE.pedidoProcesado);
+                renderCapacityChart(UISTATE.pedidoProcesado);
+            });
+        }
+        
+        if (btnConfirmarPedido) {
+            btnConfirmarPedido.addEventListener('click', () => {
+                const { jsPDF } = window.jspdf;
+                const doc = new jsPDF();
+                
+                doc.text("Reporte de Pedido a San Justo", 14, 16);
+                
+                // Add Pivot Table
+                doc.autoTable({
+                    html: '#tabla-dinamica-container table',
+                    startY: 25,
+                    theme: 'grid',
+                    headStyles: { fillColor: [41, 128, 185] },
+                });
+
+                // Add Chart
+                if (demandChart) {
+                    const canvas = document.getElementById('demand-chart');
+                    const canvasImg = canvas.toDataURL("image/jpeg", 1.0);
+                    let yPos = (doc.lastAutoTable.finalY || 25) + 10;
+                    if (yPos > 280) { // check if new page is needed
+                        doc.addPage();
+                        yPos = 16;
+                    }
+                    
+                    const chartHeight = (canvas.height * 180) / canvas.width;
+                    doc.text("Análisis de Demanda", 14, yPos);
+                    doc.addImage(canvasImg, 'JPEG', 15, yPos + 10, 180, chartHeight);
+                }
+
+                doc.save('Reporte_Pedido_San_Justo.pdf');
+            });
+        }
+        
+        populateGasDatalist();
+        renderPreliminaryTable([]);
+    }
+
+    function renderPreliminaryTable(data) {
+        const container = document.getElementById('tabla-preliminar-container');
+        const createPivotBtn = document.getElementById('btn-create-pivot');
+        
+        if (data.length === 0) {
+            container.innerHTML = '<p class="text-center text-gray-500">Los gases agregados aparecerán aquí.</p>';
+            if(createPivotBtn) createPivotBtn.classList.add('hidden');
+            return;
+        }
+
+        let tableHTML = `<table class="w-full text-sm text-left"><thead class="text-xs text-gray-700 uppercase bg-gray-100"><tr>
+            <th class="px-4 py-2">Destino</th>
+            <th class="px-4 py-2">Producto</th>
+            <th class="px-4 py-2">Cantidad</th>
+            <th class="px-4 py-2">Acción</th>
+        </tr></thead><tbody>`;
+
+        data.forEach((item, index) => {
+            tableHTML += `<tr class="border-b">
+                <td class="px-4 py-2">${item['Localización destino']}</td>
+                <td class="px-4 py-2">${item.Producto}</td>
+                <td class="px-4 py-2">${item.Cantidad}</td>
+                <td class="px-4 py-2"><button class="text-red-500 hover:text-red-700 delete-prelim-item" data-index="${index}"><i class="fas fa-trash"></i></button></td>
+            </tr>`;
+        });
+
+        tableHTML += '</tbody></table>';
+        container.innerHTML = tableHTML;
+        if(createPivotBtn) createPivotBtn.classList.remove('hidden');
+
+        document.querySelectorAll('.delete-prelim-item').forEach(btn => {
+            btn.addEventListener('click', (e) => {
+                const indexToDelete = parseInt(e.currentTarget.dataset.index, 10);
+                UISTATE.pedidoPreliminar.splice(indexToDelete, 1);
+                renderPreliminaryTable(UISTATE.pedidoPreliminar);
+                // Opcional: Ocultar análisis si se modifica el preliminar
+                document.getElementById('analysis-section').classList.add('hidden');
+                document.getElementById('confirm-section').classList.add('hidden');
+            });
+        });
+    }
+    
+    function renderPivotTable(data) {
+        const container = document.getElementById('tabla-dinamica-container');
+        if(!container) return;
+        const locations = [...new Set(data.map(item => item['Localización destino']))].sort();
+        const products = data.reduce((acc, item) => {
+            const key = item['Id. Producto'] + "||" + item.Producto;
+            if (!acc[key]) {
+                acc[key] = { id: item['Id. Producto'], producto: item.Producto, quantities: {} };
+            }
+            acc[key].quantities[item['Localización destino']] = (acc[key].quantities[item['Localización destino']] || 0) + item.Cantidad;
+            return acc;
+        }, {});
+
+        let tableHTML = `<div class="overflow-x-auto">
+                        <table class="w-full text-sm text-left"><thead class="text-xs text-gray-700 uppercase bg-gray-100"><tr>
+            <th class="px-4 py-2">ID. Producto</th>
+            <th class="px-4 py-2">Producto</th>
+            ${locations.map(loc => `<th class="px-4 py-2 text-center">${loc}</th>`).join('')}
+        </tr></thead><tbody>`;
+
+        for (const key in products) {
+            const product = products[key];
+            tableHTML += `<tr class="border-b">
+                <td class="px-4 py-2 font-mono">${product.id}</td>
+                <td class="px-4 py-2">${product.producto}</td>
+                ${locations.map(loc => `<td class="px-4 py-2 text-center">${product.quantities[loc] || ''}</td>`).join('')}
+            </tr>`;
+        }
+
+        tableHTML += `</tbody><tfoot class="bg-gray-200 font-bold"><tr>
+            <td colspan="2" class="px-4 py-2 text-right">TOTAL</td>
+            ${locations.map(loc => {
+                const total = data.filter(item => item['Localización destino'] === loc).reduce((sum, item) => sum + item.Cantidad, 0);
+                return `<td class="px-4 py-2 text-center">${total}</td>`;
+            }).join('')}
+        </tr></tfoot></table></div>`;
+
+        container.innerHTML = tableHTML;
+    }
+    
+    let demandChart = null;
+    function renderCapacityChart(data) {
+        const ctx = document.getElementById('demand-chart');
+        if (!ctx) return;
+
+        if (demandChart) {
+            demandChart.destroy();
+        }
+
+        const totalCapacity = 36; // Intercentro
+        const tubosToCanastos = t => Math.ceil(t / 8);
+        const cuadrosToCanastos = c => c * 1.5;
+
+        const demandByLocation = data.reduce((acc, item) => {
+            const loc = item['Localización destino'];
+            if (!acc[loc]) {
+                acc[loc] = 0;
+            }
+            const type = item.Producto.toLowerCase().includes('cuadro') ? 'cuadro' : 'tubo';
+            const space = (type === 'cuadro') ? cuadrosToCanastos(item.Cantidad) : tubosToCanastos(item.Cantidad);
+            acc[loc] += space;
+            return acc;
+        }, {});
+
+        const labels = Object.keys(demandByLocation).sort();
+        const dataValues = labels.map(loc => demandByLocation[loc]);
+        const totalUsedSpace = dataValues.reduce((sum, val) => sum + val, 0);
+        const freeSpace = totalCapacity - totalUsedSpace;
+        
+        const chartLabels = [...labels, "Espacios Vacíos"];
+        const chartDataValues = [...dataValues, freeSpace > 0 ? freeSpace : 0];
+        const chartColors = ['#3b82f6', '#10b981', '#f59e0b', '#ef4444', '#8b5cf6', '#6366f1', '#d1d5db'];
+
+
+        demandChart = new Chart(ctx, {
+            type: 'doughnut',
+            data: {
+                labels: chartLabels,
+                datasets: [{
+                    label: 'Espacio en Canastos',
+                    data: chartDataValues,
+                    backgroundColor: chartColors.slice(0, chartLabels.length)
+                }]
+            },
+            options: {
+                responsive: true,
+                maintainAspectRatio: false,
+                plugins: {
+                    title: {
+                        display: true,
+                        text: `Ocupación del Camión Intercentro (Capacidad: ${totalCapacity} canastos)`
+                    },
+                    legend: {
+                        position: 'bottom',
+                    }
+                }
+            }
+        });
+    }
+
+    // --- VISTA: ALTAS PENDIENTES ---
+    let altasPendientes = [];
+    function initAltasView() {
+        altasPendientes = loadFromLS('altasPendientes', []);
+        
+        document.getElementById('add-alta-form').addEventListener('submit', (e) => {
+            e.preventDefault();
+            const destino = document.getElementById('alta-destino').value;
+            const gas = document.getElementById('alta-gas').value.trim();
+            const cantidad = parseInt(document.getElementById('alta-cantidad').value, 10);
+
+            if (!gas || cantidad <= 0) {
+                alert("Por favor ingrese un nombre de gas y cantidad válida.");
+                return;
+            }
+            
+            altasPendientes.push({ id: Date.now(), destino: destino, gas: gas, cantidad: cantidad });
+            saveToLS('altasPendientes', altasPendientes);
+            renderAltasTable();
+            e.target.reset();
+        });
+        
+        renderAltasTable();
+    }
+    function renderAltasTable() {
+        const tableBody = document.getElementById('altas-table-body');
+        const tableFooter = document.getElementById('altas-table-footer');
+        tableBody.innerHTML = '';
+        tableFooter.innerHTML = '';
+        
+        const aggregatedAltas = altasPendientes.reduce((acc, alta) => {
+            const key = `${alta.destino}||${alta.gas.toLowerCase()}`;
+            if (!acc[key]) {
+                acc[key] = {
+                    id: alta.id, // Store first id for deletion
+                    destino: alta.destino,
+                    gas: alta.gas,
+                    cantidad: 0
+                };
+            }
+            acc[key].cantidad += parseInt(alta.cantidad, 10);
+            return acc;
+        }, {});
+
+        Object.values(aggregatedAltas).forEach(alta => {
+            const row = tableBody.insertRow();
+            row.innerHTML = `<td class="px-4 py-2 border-b">${alta.destino}</td><td class="px-4 py-2 border-b">${alta.gas}</td><td class="px-4 py-2 border-b">${alta.cantidad}</td><td class="px-4 py-2 border-b"><button class="text-red-500 hover:text-red-700" data-key="${alta.destino}||${alta.gas.toLowerCase()}"><i class="fas fa-trash"></i></button></td>`;
+        });
+        
+        tableBody.querySelectorAll('button').forEach(button => {
+            button.addEventListener('click', (e) => {
+                const keyToDelete = e.currentTarget.getAttribute('data-key');
+                const [destino, gas] = keyToDelete.split('||');
+                altasPendientes = altasPendientes.filter(a => !(a.destino === destino && a.gas.toLowerCase() === gas));
+                saveToLS('altasPendientes', altasPendientes);
+                renderAltasTable();
+            });
+        });
+
+        const totalGases = altasPendientes.reduce((sum, item) => sum + item.cantidad, 0);
+        const totalCanastos = Math.ceil(totalGases / 8);
+
+        if (totalGases > 0) {
+            tableFooter.innerHTML = `
+                <tr>
+                    <td colspan="2" class="px-4 py-2 text-right">TOTAL GASES PENDIENTES:</td>
+                    <td class="px-4 py-2 text-left">${totalGases}</td>
+                    <td class="px-4 py-2"></td>
+                </tr>
+                <tr>
+                    <td colspan="2" class="px-4 py-2 text-right">ESPACIO ESTIMADO (CANASTOS):</td>
+                    <td class="px-4 py-2 text-left">${totalCanastos}</td>
+                    <td class="px-4 py-2"></td>
+                </tr>
+            `;
+        }
+    }
+
+    // --- VISTA: OPTIMIZACIÓN DE RUTAS ---
+    const DEFAULT_SUCURSALES = [
+        { id: 1, nombre: 'NEUQUEN', lat: -38.9591778, lon: -68.0411398, direccion: 'Neuquén' },
+        { id: 2, nombre: 'COMODORO', lat: -45.8877487, lon: -67.5232657, direccion: 'Comodoro Rivadavia' },
+        { id: 3, nombre: 'BAHIA BLANCA', lat: -38.7516588, lon: -62.3087862, direccion: 'Bahía Blanca' },
+        { id: 4, nombre: 'SAN JUSTO', lat: -34.6930587, lon: -58.554545, direccion: 'San Justo' },
+        { id: 5, nombre: 'METAL PILAR', lat: -34.449183, lon: -58.8709908, direccion: 'Pilar' },
+        { id: 6, nombre: 'OXIGENO PATAGONIA', lat: -42.7780435, lon: -65.0460936, direccion: 'Puerto Madryn' }
+    ];
+
+    function initRutasView() {
+        const SELECTORS = {
+            formSucursal: document.getElementById('form-sucursal'),
+            sucursalPredefinidaSelect: document.getElementById('sucursal-predefinida-select'),
+            sucursalNombre: document.getElementById('sucursal-nombre'),
+            sucursalDireccion: document.getElementById('sucursal-direccion'),
+            sucursalLat: document.getElementById('sucursal-lat'),
+            sucursalLon: document.getElementById('sucursal-lon'),
+            listaSucursales: document.getElementById('lista-sucursales'),
+            selectPuntoPartida: document.getElementById('select-punto-partida'),
+            partidaNombre: document.getElementById('partida-nombre'),
+            partidaLat: document.getElementById('partida-lat'),
+            partidaLon: document.getElementById('partida-lon'),
+            sucursalesAVisitar: document.getElementById('sucursales-a-visitar'),
+            btnOptimizarRuta: document.getElementById('btn-optimizar-ruta'),
+            map: document.getElementById('map'),
+            resultadosContenido: document.getElementById('resultados-contenido'),
+        };
+
+        function initMap() {
+            if (UISTATE.map) return;
+            UISTATE.map = L.map(SELECTORS.map).setView([-40, -64], 4);
+            window.rutasMap = UISTATE.map;
+            L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', { attribution: '&copy; OpenStreetMap' }).addTo(UISTATE.map);
+            UISTATE.map.on('click', (e) => {
+                SELECTORS.sucursalLat.value = e.latlng.lat.toFixed(6);
+                SELECTORS.sucursalLon.value = e.latlng.lng.toFixed(6);
+            });
+            Object.values(UISTATE.layers).forEach(layer => layer.addTo(UISTATE.map));
+        }
+
+        function saveState() {
+            saveToLS('rutas_sucursales', UISTATE.sucursales);
+            saveToLS('rutas_puntoPartida', { nombre: SELECTORS.partidaNombre.value, lat: SELECTORS.partidaLat.value, lon: SELECTORS.partidaLon.value });
+        }
+
+        function loadState() {
+            const sucursalesGuardadas = loadFromLS('rutas_sucursales', null);
+            if (!sucursalesGuardadas || sucursalesGuardadas.length === 0) {
+                UISTATE.sucursales = DEFAULT_SUCURSALES;
+                saveState();
+            } else {
+                UISTATE.sucursales = sucursalesGuardadas;
+            }
+            const puntoPartidaGuardado = loadFromLS('rutas_puntoPartida', null);
+            if (puntoPartidaGuardado) {
+                SELECTORS.partidaNombre.value = puntoPartidaGuardado.nombre || '';
+                SELECTORS.partidaLat.value = puntoPartidaGuardado.lat || '';
+                SELECTORS.partidaLon.value = puntoPartidaGuardado.lon || '';
+            }
+        }
+        
+        function renderAll() {
+            renderSucursalesList();
+            renderPuntoPartidaDropdown();
+            renderMapMarkers();
+            renderSucursalesParaVisitar();
+            populatePredefinedSucursalSelect();
+        }
+
+        function populatePredefinedSucursalSelect() {
+            const select = SELECTORS.sucursalPredefinidaSelect;
+            select.innerHTML = `<option value="">Seleccione para autocompletar...</option>`;
+            DEFAULT_SUCURSALES.forEach(suc => {
+                const option = document.createElement('option');
+                option.value = suc.nombre;
+                option.textContent = suc.nombre;
+                select.appendChild(option);
+            });
+        }
+        
+        function handlePredefinedSucursalSelect(e) {
+            const selectedName = e.target.value;
+            if (!selectedName) {
+                SELECTORS.formSucursal.reset();
+                return;
+            }
+            const sucursal = DEFAULT_SUCURSALES.find(s => s.nombre === selectedName);
+            if (sucursal) {
+                SELECTORS.sucursalNombre.value = sucursal.nombre;
+                SELECTORS.sucursalLat.value = sucursal.lat;
+                SELECTORS.sucursalLon.value = sucursal.lon;
+                SELECTORS.sucursalDireccion.value = sucursal.direccion || '';
+            }
+        }
+
+        function renderSucursalesList() {
+            SELECTORS.listaSucursales.innerHTML = UISTATE.sucursales.length === 0 ? `<p class="text-sm text-gray-500 text-center">Aún no hay sucursales.</p>` : '';
+            UISTATE.sucursales.forEach((suc, index) => {
+                const div = document.createElement('div');
+                div.className = 'flex justify-between items-center p-2 border-b';
+                div.innerHTML = `<span>${suc.nombre}</span><button data-index="${index}" class="text-red-500 hover:text-red-700 delete-sucursal"><i class="fa-solid fa-trash"></i></button>`;
+                SELECTORS.listaSucursales.appendChild(div);
+            });
+        }
+        
+        function renderSucursalesParaVisitar() {
+            SELECTORS.sucursalesAVisitar.innerHTML = '';
+            UISTATE.sucursales.forEach(sucursal => {
+                const label = document.createElement('label');
+                label.className = 'flex items-center p-2 rounded-md hover:bg-gray-100 cursor-pointer';
+                label.innerHTML = `
+                    <input type="checkbox" class="form-checkbox h-5 w-5 text-blue-600 rounded" data-sucursal-id="${sucursal.id}">
+                    <span class="ml-3 text-gray-700">${sucursal.nombre}</span>
+                `;
+                SELECTORS.sucursalesAVisitar.appendChild(label);
+            });
+        }
+
+        function renderPuntoPartidaDropdown() {
+            SELECTORS.selectPuntoPartida.innerHTML = '<option value="">O ingrese uno nuevo manualmente...</option>';
+            UISTATE.sucursales.forEach(suc => {
+                const option = document.createElement('option');
+                option.value = suc.nombre;
+                option.textContent = suc.nombre;
+                SELECTORS.selectPuntoPartida.appendChild(option);
+            });
+        }
+        
+        function renderMapMarkers() {
+            UISTATE.layers.sucursales.clearLayers();
+            UISTATE.layers.puntoPartida.clearLayers();
+            UISTATE.sucursales.forEach(suc => {
+                if (suc.lat && suc.lon) L.marker([suc.lat, suc.lon]).bindPopup(`<b>${suc.nombre}</b>`).addTo(UISTATE.layers.sucursales);
+            });
+            const partidaLat = parseFloat(SELECTORS.partidaLat.value);
+            const partidaLon = parseFloat(SELECTORS.partidaLon.value);
+            if (!isNaN(partidaLat) && !isNaN(partidaLon)) {
+                const icon = L.icon({ iconUrl: 'https://raw.githubusercontent.com/pointhi/leaflet-color-markers/master/img/marker-icon-2x-green.png', shadowUrl: 'https://cdnjs.cloudflare.com/ajax/libs/leaflet/0.7.7/images/marker-shadow.png', iconSize: [25, 41], iconAnchor: [12, 41], popupAnchor: [1, -34], shadowSize: [41, 41] });
+                L.marker([partidaLat, partidaLon], { icon }).bindPopup(`<b>Partida:</b><br>${SELECTORS.partidaNombre.value}`).addTo(UISTATE.layers.puntoPartida);
+            }
+        }
+        
+        async function displayRoutes(viajes) {
+            SELECTORS.resultadosContenido.innerHTML = '';
+            UISTATE.layers.rutas.clearLayers();
+            let distanciaTotalCombinada = 0;
+            
+            for (const [index, viaje] of viajes.entries()) {
+                const container = document.createElement('div');
+                const color = '#4285F4'; // Google Maps blue
+                container.className = 'p-3 mb-2 border-l-4';
+                container.style.borderColor = color;
+                container.style.backgroundColor = '#f9fafb';
+                
+                await new Promise(resolve => {
+                    const routingControl = L.Routing.control({
+                        waypoints: viaje.paradas.map(p => L.latLng(p.lat, p.lon)),
+                        routeWhileDragging: false,
+                        addWaypoints: false,
+                        draggableWaypoints: false,
+                        show: false, // No muestra el panel de texto de la librería
+                        serviceUrl: `https://router.project-osrm.org/route/v1`
+                    });
+
+                    routingControl.on('routesfound', function(e) {
+                        const route = e.routes[0];
+                        const line = L.polyline(route.coordinates, { color: color, weight: 6, opacity: 0.8 });
+                        
+                        UISTATE.layers.rutas.addLayer(line);
+                        if (viajes.length === 1) UISTATE.map.fitBounds(line.getBounds());
+
+                        const dist = route.summary.totalDistance / 1000;
+                        distanciaTotalCombinada += dist;
+                        container.innerHTML = `<h4 class="font-bold">Viaje ${index + 1}</h4><p class="text-sm">${viaje.paradas.map(p => p.nombre).join(' &rarr; ')}</p><p class="font-semibold mt-1">Distancia: ${dist.toFixed(2)} km</p>`;
+                        SELECTORS.resultadosContenido.appendChild(container);
+                        resolve();
+                    });
+
+                     routingControl.on('routingerror', function(err) {
+                        console.error("Routing error:", err);
+                        alert("No se pudo calcular la ruta. Verifique los puntos y la conexión a internet.");
+                        const loaderOverlay = document.getElementById('loader-overlay');
+                        if (loaderOverlay) loaderOverlay.classList.add('hidden');
+                        resolve();
+                    });
+                    
+                    routingControl.route();
+                });
+            }
+            if(viajes.length > 0){
+                const totalEl = document.createElement('div');
+                totalEl.className = 'mt-4 pt-2 border-t font-bold';
+                totalEl.textContent = `Distancia Total Combinada: ${distanciaTotalCombinada.toFixed(2)} km`;
+                SELECTORS.resultadosContenido.appendChild(totalEl);
+            }
+        }
+        
+        async function handleOptimizarRuta() {
+             const loaderOverlay = document.getElementById('loader-overlay');
+             const puntoPartida = { nombre: SELECTORS.partidaNombre.value, lat: parseFloat(SELECTORS.partidaLat.value), lon: parseFloat(SELECTORS.partidaLon.value), id: 'start' };
+             if (!puntoPartida.nombre || isNaN(puntoPartida.lat)) { alert('Defina un punto de partida válido.'); return; }
+
+             const checkboxes = document.querySelectorAll('#sucursales-a-visitar input:checked');
+             const paradasSeleccionadasIds = Array.from(checkboxes).map(cb => parseInt(cb.dataset.sucursalId));
+             if (paradasSeleccionadasIds.length === 0) { alert('Seleccione al menos una sucursal para visitar.'); return; }
+             
+             const paradasParaVisitar = UISTATE.sucursales.filter(s => paradasSeleccionadasIds.includes(s.id));
+
+             if (loaderOverlay) loaderOverlay.classList.remove('hidden');
+             try {
+                const puntos = [puntoPartida, ...paradasParaVisitar];
+                const coords = puntos.map(p => `${p.lon},${p.lat}`).join(';');
+                const res = await fetch(`https://router.project-osrm.org/table/v1/driving/${coords}?annotations=duration`);
+                const data = await res.json();
+                if (data.code !== 'Ok') throw new Error('Error OSRM.');
+                const dists = data.durations;
+
+                let pendientes = [...paradasParaVisitar];
+                let rutaFinal = [puntoPartida];
+                let puntoActual = puntoPartida;
+
+                while (pendientes.length > 0) {
+                    let actualIdx = puntos.findIndex(p => p.id === puntoActual.id);
+                    let mejorIdxPend = -1, minDist = Infinity;
+                    
+                    pendientes.forEach((p, idx) => {
+                        let pIdx = puntos.findIndex(item => item.id === p.id);
+                        if (dists[actualIdx][pIdx] < minDist) {
+                            minDist = dists[actualIdx][pIdx];
+                            mejorIdxPend = idx;
+                        }
+                    });
+
+                    const proximoPunto = pendientes[mejorIdxPend];
+                    rutaFinal.push(proximoPunto);
+                    puntoActual = proximoPunto;
+                    pendientes.splice(mejorIdxPend, 1);
+                }
+                
+                rutaFinal.push(puntoPartida); // Volver al inicio
+
+                await displayRoutes([{ paradas: rutaFinal }]);
+
+             } catch (error) {
+                 console.error("Error en optimización:", error);
+                 alert("Error al optimizar la ruta.");
+             } finally {
+                 if (loaderOverlay) loaderOverlay.classList.add('hidden');
+             }
+        }
+
+        // --- Event Listeners and Initializer for Rutas View ---
+        SELECTORS.formSucursal.addEventListener('submit', (e) => { e.preventDefault(); UISTATE.sucursales.push({ id: Date.now(), nombre: SELECTORS.sucursalNombre.value, direccion: SELECTORS.sucursalDireccion.value, lat: parseFloat(SELECTORS.sucursalLat.value), lon: parseFloat(SELECTORS.sucursalLon.value) }); saveState(); renderAll(); e.target.reset(); });
+        SELECTORS.listaSucursales.addEventListener('click', (e) => { if(e.target.closest('.delete-sucursal')){ UISTATE.sucursales.splice(e.target.closest('.delete-sucursal').dataset.index, 1); saveState(); renderAll(); } });
+        
+        SELECTORS.selectPuntoPartida.addEventListener('change', (e) => {
+             const suc = UISTATE.sucursales.find(s => s.nombre === e.target.value);
+             if (suc) { SELECTORS.partidaNombre.value = suc.nombre; SELECTORS.partidaLat.value = suc.lat; SELECTORS.partidaLon.value = suc.lon; }
+             renderMapMarkers(); saveState();
+        });
+        [SELECTORS.partidaNombre, SELECTORS.partidaLat, SELECTORS.partidaLon].forEach(el => el.addEventListener('input', () => { renderMapMarkers(); saveState(); }));
+        SELECTORS.btnOptimizarRuta.addEventListener('click', handleOptimizarRuta);
+        SELECTORS.sucursalPredefinidaSelect.addEventListener('change', handlePredefinedSucursalSelect);
+        
+        initMap();
+        loadState();
+        renderAll();
+
+    }
+
+    // --- VISTA: CRONOGRAMA ---
+    let calendarEvents = {};
+    let selectedDate = null;
+    let currentDate = new Date();
+    
+    function initCronogramaView() {
+        calendarEvents = loadFromLS('calendarEvents', {});
+        const modal = document.getElementById('calendar-modal');
+        document.getElementById('close-modal-btn').addEventListener('click', () => modal.classList.remove('flex'));
+        document.getElementById('delete-event-btn').addEventListener('click', () => {
+            if (selectedDate && calendarEvents[selectedDate]) {
+                delete calendarEvents[selectedDate];
+                saveToLS('calendarEvents', calendarEvents);
+                renderCalendar();
+                modal.classList.remove('flex');
+            }
+        });
+        document.getElementById('save-event-btn').addEventListener('click', () => {
+            if(selectedDate) {
+                const text = document.getElementById('event-text').value;
+                const color = document.getElementById('event-color').value;
+                if(text) calendarEvents[selectedDate] = { text, color };
+                else delete calendarEvents[selectedDate];
+                saveToLS('calendarEvents', calendarEvents);
+                renderCalendar();
+                modal.classList.remove('flex');
+            }
+        });
+        document.getElementById('prev-month').addEventListener('click', () => {
+            currentDate.setMonth(currentDate.getMonth() - 1);
+            renderCalendar();
+        });
+        document.getElementById('next-month').addEventListener('click', () => {
+            currentDate.setMonth(currentDate.getMonth() + 1);
+            renderCalendar();
+        });
+        renderCalendar();
+    }
+
+    function renderCalendar() {
+        const container = document.getElementById('calendar-container');
+        if (!container) return;
+        container.innerHTML = '';
+        
+        const month = currentDate.getMonth();
+        const year = currentDate.getFullYear();
+        document.getElementById('month-year-title').textContent = `${currentDate.toLocaleString('es-ES', { month: 'long', year: 'numeric' })}`;
+
+        const firstDay = new Date(year, month, 1);
+        const lastDay = new Date(year, month + 1, 0);
+        let startDayOfWeek = (firstDay.getDay() + 6) % 7; // 0=Lunes
+
+        const grid = document.createElement('div');
+        grid.className = 'calendar-grid border-r border-b';
+
+        const header = document.createElement('div');
+        header.className = 'col-span-7 grid grid-cols-7';
+        ['Lun', 'Mar', 'Mié', 'Jue', 'Vie', 'Sáb', 'Dom'].forEach(day => {
+            header.innerHTML += `<div class="text-center font-semibold p-2 bg-gray-100 border-t border-l">${day}</div>`;
+        });
+        container.appendChild(header);
+
+        for (let i = 0; i < startDayOfWeek; i++) grid.appendChild(document.createElement('div'));
+
+        for (let day = 1; day <= lastDay.getDate(); day++) {
+            const dayEl = document.createElement('div');
+            dayEl.className = 'calendar-day border-t border-l';
+            dayEl.innerHTML = `<div class="day-number">${day}</div>`;
+            const dateStr = `${year}-${String(month + 1).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
+            
+            if (calendarEvents[dateStr]) {
+                const event = calendarEvents[dateStr];
+                dayEl.innerHTML += `<div class="event ${event.color}">${event.text}</div>`;
+            }
+
+            dayEl.addEventListener('click', () => {
+                selectedDate = dateStr;
+                const modal = document.getElementById('calendar-modal');
+                document.getElementById('modal-title').innerText = `Evento para el ${day} de ${currentDate.toLocaleString('es-ES', { month: 'long' })}`;
+                const eventInput = document.getElementById('event-text');
+                const colorInput = document.getElementById('event-color');
+                if (calendarEvents[dateStr]) {
+                    eventInput.value = calendarEvents[dateStr].text;
+                    colorInput.value = calendarEvents[dateStr].color;
+                } else {
+                    eventInput.value = '';
+                    colorInput.value = 'bg-blue-500';
+                }
+                modal.classList.add('flex');
+            });
+            grid.appendChild(dayEl);
+        }
+        container.appendChild(grid);
+    }
+    
+    // --- VISTA: REPORTES ---
+    function initReportesView() {
+        document.getElementById('export-xlsx').addEventListener('click', () => handleExport('xlsx'));
+        document.getElementById('export-pdf').addEventListener('click', () => handleExport('pdf'));
+    }
+
+    function handleExport(format) {
+        // Gather data from all sections...
+        const cargaData = { /* ... collect data from Carga Camión inputs ... */ };
+        const pedidoData = UISTATE.pedidoProcesado;
+        const altasData = loadFromLS('altasPendientes', []);
+        
+        if (format === 'xlsx') {
+            const wb = XLSX.utils.book_new();
+            if (pedidoData.length > 0) {
+                const wsPedido = XLSX.utils.json_to_sheet(pedidoData);
+                XLSX.utils.book_append_sheet(wb, wsPedido, "Pedido Procesado");
+            }
+            if(altasData.length > 0) {
+                const wsAltas = XLSX.utils.json_to_sheet(altasData);
+                XLSX.utils.book_append_sheet(wb, wsAltas, "Altas Pendientes");
+            }
+            XLSX.writeFile(wb, "Reporte_Logistica.xlsx");
+        } else if (format === 'pdf') {
+            const { jsPDF } = window.jspdf;
+            const doc = new jsPDF();
+            
+            doc.text("Reporte de Logística", 14, 16);
+            
+            if (pedidoData.length > 0) {
+                doc.text("Pedido Procesado", 14, 30);
+                doc.autoTable({
+                    startY: 35,
+                    head: [['ID Producto', 'Producto', 'Localización', 'Cantidad']],
+                    body: pedidoData.map(item => [item.id, item.producto, item.localizacion, item.cantidad]),
+                });
+            }
+
+            if (altasData.length > 0) {
+                doc.addPage();
+                doc.text("Altas Pendientes", 14, 16);
+                doc.autoTable({
+                    startY: 20,
+                    head: [['Destino', 'Gas', 'Cantidad']],
+                    body: altasData.map(item => [item.destino, item.gas, item.cantidad]),
+                });
+            }
+            doc.save('Reporte_Logistica.pdf');
+        }
+    }
+    
+    // Iniciar la aplicación
+    const landingPage = document.getElementById('landing-page');
+    const appContainer = document.getElementById('app-container');
+
+    landingPage.addEventListener('click', () => {
+        landingPage.style.opacity = 0;
+        setTimeout(() => {
+            landingPage.style.display = 'none';
+            appContainer.classList.remove('hidden');
+            showSection('carga');
+        }, 500);
+    });
+});
+</script>
+</body>
+</html>
+
